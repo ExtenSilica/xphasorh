@@ -1,0 +1,46 @@
+{
+  "extension": "Xphasorh",
+  "version": "0.1.0",
+  "parameters": [
+    {"name": "NS", "range": "2..256", "default": 80, "meaning": "samples per nominal cycle"},
+    {"name": "NCH", "range": "1, 2, 4, 8, 16", "default": 16, "meaning": "channels (NEORV32 drop-in; the core's entity default is 8)"}
+  ],
+  "state": [
+    {"name": "m", "width": "ceil(log2 NS)", "reset": "0", "access": "phh.tick / phh.sync / phh.rd state word"},
+    {"name": "fill", "width": "ceil(log2 NS)+1", "reset": "0", "access": "phh.rd info bit 31 (fill == NS)"},
+    {"name": "k[0..2]", "width": "3 x ceil(log2 NS)", "reset": "1, 2, 5 (>= NS -> 0)", "access": "phh.sync / phh.rd state word"},
+    {"name": "idx[0..2]", "width": "3 x ceil(log2 NS)", "reset": "0", "access": "internal, (m * k) mod NS"},
+    {"name": "ring", "width": "NCH x NS x 16", "reset": "reads as zeros until refilled", "access": "phh.push"},
+    {"name": "S[0..2]", "width": "NCH x 3 x 2 x 48", "reset": "0", "access": "phh.push / phh.rd"}
+  ],
+  "reserved": [
+    {
+      "opcode": "custom-0",
+      "funct7": "0b0000011",
+      "funct3": ["0b100", "0b101", "0b110", "0b111"],
+      "behaviour": "illegal instruction (NEORV32: after the CFU timeout)"
+    }
+  ],
+  "instructions": [
+    {
+      "format": "R", "funct3": "0b000", "funct7": "0b0000011", "mnemonic": "phh.push", "opcode": "custom-0",
+      "operands": ["rd", "rs1", "rs2"],
+      "summary": "Sample rs1[15:0] of channel rs2 mod NCH: old = delay line at the phase index (0 during fill), S[b] += (x - old) * T[(m * k[b]) mod NS] for the three orders (exact one-cycle sliding DFTs, 48-bit); rd = sext(old)."
+    },
+    {
+      "format": "R", "funct3": "0b001", "funct7": "0b0000011", "mnemonic": "phh.tick", "opcode": "custom-0",
+      "operands": ["rd"],
+      "summary": "End of sample period: m = (m+1) mod NS, twiddle indices advance by their orders, fill = min(fill+1, NS); rd = new m. rs1 and rs2 ignored."
+    },
+    {
+      "format": "R", "funct3": "0b010", "funct7": "0b0000011", "mnemonic": "phh.rd", "opcode": "custom-0",
+      "operands": ["rd", "rs1", "rs2"],
+      "summary": "Read channel rs2 mod NCH: rs1[2:1] selects order 0..2 or info, rs1[0] imaginary, rs1[3] high word (sext bits 47:32); info = NS | NCH << 16 | ready << 31, or m | k0 << 8 | k1 << 16 | k2 << 24 when rs1[0] = 1."
+    },
+    {
+      "format": "R", "funct3": "0b011", "funct7": "0b0000011", "mnemonic": "phh.sync", "opcode": "custom-0",
+      "operands": ["rd", "rs1"],
+      "summary": "Orders = rs1[7:0], rs1[15:8], rs1[23:16] (1, 2, 5 when rs1[23:0] = 0; >= NS -> 0); m = 0, fill = 0, all phasors = 0 (delay line reads as zeros until refilled); rd = previous orders. rs2 ignored."
+    }
+  ]
+}

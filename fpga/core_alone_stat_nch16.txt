@@ -1,0 +1,23 @@
+
+3. Printing statistics.
+
+=== xphasorh_core ===
+
+        +----------Local Count, excluding submodules.
+        | 
+     4544 wires
+     7988 wire bits
+     4544 public wires
+     7988 public wire bits
+        8 ports
+      103 port bits
+     4683 cells
+      173   CCU2C
+        5   DP16KD
+      412   L6MUX21
+     2085   LUT4
+        6   MULT18X18D
+      841   PFUMX
+       72   TRELLIS_DPR16X4
+     1089   TRELLIS_FF
+

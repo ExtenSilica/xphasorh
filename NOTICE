@@ -1,0 +1,12 @@
+Xphasorh - harmonic phasor instructions for protection relays, for RISC-V
+Copyright 2026 ExtenSilica
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+rtl/neorv32/ follows the Custom Functions Unit interface of the NEORV32 RISC-V
+processor (https://github.com/stnolting/neorv32, BSD-3-Clause). No NEORV32 source
+code is included in this package. rtl/xphasorh_core.vhd does not depend on NEORV32.
+
+Harmonic restraint of transformer differential protection is a long-established
+technique; this package implements the phasor arithmetic behind it and gives no
+protection settings advice.

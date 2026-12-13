@@ -1,0 +1,435 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,fit}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cite}
+
+\definecolor{xgreen}{HTML}{0B6E4F}
+\definecolor{xgray}{HTML}{52514E}
+\definecolor{xfill}{HTML}{E8F3EE}
+\newcommand{\insn}[1]{\texttt{#1}}
+
+\begin{document}
+
+\title{Xphasorh: Harmonic Phasor Instructions for Transformer Differential Protection on Small RISC-V Cores}
+
+\author{\IEEEauthorblockN{Felipe Thomaz Pedroni}
+\IEEEauthorblockA{Founder, ExtenSilica\\
+S\~ao Paulo, Brazil\\
+felipe.pedroni@extensilica.com}}
+
+\maketitle
+
+\begin{abstract}
+A transformer differential relay estimates, for every sample, the phasors of the fundamental and
+of the 2nd and 5th harmonics of its differential currents, to tell internal faults from
+magnetizing inrush and overexcitation. On a small RISC-V core without a DSP unit, the exact
+per-sample update of these phasors needs 64-bit arithmetic and dominates the processor time. We
+present Xphasorh, a custom RV32 extension whose main instruction updates, for one channel and one
+sample, exact one-cycle sliding DFTs of three selectable harmonic orders. The signal processing is
+not new: harmonic restraint is the standard design of these relays and the filter is the
+one-cycle Fourier filter computed as a modulated sliding DFT. The contribution is the
+instruction-set interface, its exact integer semantics and their evaluation. On the full NEORV32
+processor, the front end of a 2-winding relay at 80 samples per cycle costs 354 cycles per sample
+against 3,095 for straightforward C, 8.7$\times$ less; with the restraint evaluated eight times
+per cycle, the load of a 100\,MHz core falls from 16.8\,\% to 3.6\,\%. The phasors are equal bit
+for bit, and a relay demonstration prints the same decisions on the processor and on the software
+model. In a NEORV32 SoC on a Lattice ECP5 the unit adds 996 LUT4, five block RAMs and six DSP
+blocks and is not on the critical path. All RTL, models, tests, firmware and scripts are
+released as an open package.
+\end{abstract}
+
+\begin{IEEEkeywords}
+RISC-V, custom instructions, protective relaying, transformer differential protection, harmonic restraint, sliding DFT, NEORV32, FPGA
+\end{IEEEkeywords}
+
+% ------------------------------------------------------------------------------------------------
+\section{Introduction}
+
+Power transformers are protected by differential relays: the currents entering and leaving the
+transformer, after ratio and phase compensation, should cancel, and a large difference means an
+internal fault. Two normal conditions also produce differential current. Energizing a transformer
+draws a magnetizing inrush current rich in 2nd harmonic, and overexcitation draws a current rich
+in 5th harmonic. Relays therefore estimate the phasors of the fundamental, 2nd and 5th harmonics
+of the differential current and block or restrain the element when a harmonic exceeds a share of
+the fundamental~\cite{c3791,us5172329}, traditionally 15 or 20\,\% for the 2nd~\cite{kasztenny2014}.
+
+The estimation runs on every sample. A relay samples its current inputs a few thousand times per
+second and evaluates its protection elements several times per power cycle; a commercial
+transformer relay, for example, samples at 8,000 samples/s, processes protection eight times per
+cycle and has 18 current inputs~\cite{sel487e}. Relays in distribution substations and in
+industrial plants, or protection functions added to other devices, run on microcontroller-class
+cores or soft cores in FPGAs. With 16-bit samples and an exact integer filter the accumulators
+exceed 32 bits, so on an RV32 core each harmonic of each channel costs two
+32$\times$32$\rightarrow$64-bit products and a chain of carries per sample.
+
+This paper moves that per-sample work into the instruction set. It is a sibling of
+Xphasor~\cite{xphasor}, which does the same for synchrophasors with one order and the two-cycle
+window of a PMU. Its contributions are:
+\begin{itemize}
+\item \textbf{Xphasorh}, a four-instruction custom RV32 extension. Its main instruction,
+\insn{phh.push}, updates the exact one-cycle phasors of three harmonic orders of one channel for
+one sample (Section~\ref{sec:ext}).
+\item An implementation as a portable VHDL core with a NEORV32 integration, a bit-exact C model and
+integer restraint helpers for cores without an FPU (Section~\ref{sec:impl}).
+\item A verification across RTL, C and Python that agree bit for bit, down to the relay decisions
+of a demonstration (Section~\ref{sec:verif}).
+\item An evaluation of measurement behaviour off nominal frequency and with DC offset, of speed on
+the full NEORV32, and of area and timing on a Lattice ECP5 (Sections~\ref{sec:quality}
+and~\ref{sec:eval}).
+\end{itemize}
+
+% ------------------------------------------------------------------------------------------------
+\section{Background and Related Work}
+
+\subsection{Harmonic restraint}
+Harmonic restraint and blocking of transformer differential elements are decades old: early
+microprocessor relays already used second-harmonic restraint for inrush and fifth-harmonic
+restraint for overexcitation~\cite{us5172329}, and later work refined the inrush criterion, for
+example with the complex second-harmonic ratio~\cite{us6483680} or with waveform-based detection
+for modern cores whose inrush carries little 2nd harmonic~\cite{kasztenny2014}. The IEEE guide for
+transformer protection describes the practice~\cite{c3791}. All of these start from the same
+quantities: phasors of the fundamental and of selected harmonics of the differential currents.
+
+\subsection{Phasor estimation}
+The usual relay filter is the full-cycle (one-cycle) Fourier filter, a DFT over the last cycle of
+samples~\cite{phadke}. Computed per sample, it is a sliding DFT~\cite{jacobsen}; the modulated
+sliding DFT folds the rotation into the twiddle index, so the accumulator is only added to and
+subtracted from and stays exact in integer arithmetic~\cite{duda}.
+
+\subsection{Instruction-set support}
+Instruction-set extensions for harmonic measurement exist: an ASIP thesis extended a low-end
+digital signal controller to speed up the FFT of a smart-grid harmonic measurement
+system~\cite{salim2018}. That is block FFT for power-quality measurement, not per-sample phasors
+for protection. Xphasor~\cite{xphasor} provides one-order synchrophasor updates. In an open-web
+search we found no instruction-set extension whose instruction updates, per sample and channel,
+exact phasors of several selectable harmonic orders for protection. RISC-V reserves the CUSTOM-0
+major opcode for such extensions~\cite{riscv_unpriv}, and the NEORV32 processor~\cite{neorv32}
+exposes it through a Custom Functions Unit (CFU).
+
+% ------------------------------------------------------------------------------------------------
+\section{The Xphasorh Extension}
+\label{sec:ext}
+
+\subsection{Programmer's model}
+Two synthesis parameters define an instance: $N$, the number of samples per nominal cycle
+(default 80: 4,800 samples/s at 60\,Hz or 4,000 at 50\,Hz), and $C$, the number of channels
+(16 in the NEORV32 drop-in, e.g.\ six terminal and three differential currents of a 2-winding
+transformer). The unit holds a phase index $m$, a fill counter, three harmonic orders
+$k_0,k_1,k_2\in[0,N)$ with their twiddle indices, and per channel a delay line of the last $N$
+samples and three complex accumulators $S_0,S_1,S_2$ of 48 bits. A ROM holds the twiddles
+$T[i]=\mathrm{rnd}(32767\,e^{-j2\pi i/N})$. There are no new CSRs.
+
+\subsection{Instructions and encoding}
+All instructions are R-type in CUSTOM-0 with $\textit{funct7}=0000011$ (Table~\ref{tab:enc}).
+
+\begin{table}[t]
+\caption{Xphasorh instructions (CUSTOM-0, \textit{funct7}\,=\,0000011)}
+\label{tab:enc}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llp{4.15cm}@{}}
+\toprule
+\textit{f3} & Mnemonic & Operation \\
+\midrule
+000 & \insn{phh.push rd,rs1,rs2} & sample \texttt{rs1[15:0]} of channel \texttt{rs2}: delay line, $S_0$, $S_1$, $S_2$; \texttt{rd} $\leftarrow$ sample leaving the window \\
+001 & \insn{phh.tick rd} & next sample period: $m{+}{+}$, twiddle indices advance by their orders; \texttt{rd} $\leftarrow m$ \\
+010 & \insn{phh.rd rd,rs1,rs2} & read $S_b$ (re/im, low/high word) of channel \texttt{rs2}, or an info word \\
+011 & \insn{phh.sync rd,rs1} & orders $\leftarrow$ \texttt{rs1} (0: 1, 2, 5); clear all state \\
+1xx & reserved & illegal instruction \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Semantics}
+For channel $c$ and sample $x(n)$ at phase index $m=n \bmod N$, \insn{phh.push} computes, for
+$b=0,1,2$,
+\begin{equation}
+S_b \leftarrow S_b + \big(x(n) - x(n-N)\big)\,T[(m\,k_b) \bmod N], \label{eq:s}
+\end{equation}
+where $x(n-N)$ comes from the delay line (zero during the $N$ periods after \insn{phh.sync}). The
+unit keeps the three indices $(m\,k_b)\bmod N$ in registers and advances them by $k_b$ on every
+\insn{phh.tick}, so no multiplication or division is needed for them. Because $T$ has period $N$,
+the product removed is exactly the one added $N$ samples earlier, and all arithmetic is integer,
+so after the fill
+\begin{equation}
+S_b(n) = \sum_{i=n-N+1}^{n} x(i)\,T[(i\,k_b) \bmod N] \label{eq:direct}
+\end{equation}
+holds exactly: the one-cycle DFT at order $k_b$, with no recursive rounding and no drift. For a
+sinusoid of amplitude $a$ at harmonic $k$ ($0<k<N/2$), $|S| = 32767\,a\,N/2$. With 16-bit samples
+$|S| < N\,2^{30}$, so 48 bits never wrap in use.
+
+\subsection{Restraint in software}
+Per sample, software forms the differential currents (after compensation), pushes the terminal
+and differential currents and ticks. At each evaluation it reads the three phasors of each
+differential current and tests $|I_2| \ge p_2|I_1|$ and $|I_5| \ge p_5|I_1|$ with 64-bit integer
+products after a common normalizing shift (\texttt{xphh\_restrain}); a Q16 ratio helper serves
+reports. The unit stops at the phasors: compensation, frequency tracking, cross-phase blocking and
+the rest of the relay logic stay in software.
+
+% ------------------------------------------------------------------------------------------------
+\section{Implementation}
+\label{sec:impl}
+
+\subsection{Portable core}
+\texttt{xphasorh\_core.vhd} has no SoC or vendor dependency (Fig.~\ref{fig:core}). One operation
+is in flight at a time and every operation completes in five cycles. At issue the unit reads the
+delay line, the channel's accumulators ($6\times 48$ bits) and three ports of the twiddle ROM,
+which is computed at elaboration with \texttt{ieee.math\_real}. The 17-bit difference
+$x(n)-x(n-N)$ multiplies the three registered twiddles in six 17$\times$16 multipliers in
+parallel; the six 48-bit sums follow and the accumulators are written back. Clearing all channels
+in \insn{phh.sync} takes one cycle through per-channel flags: a flagged accumulator reads as zero
+until its next write.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=3mm and 2.4mm,
+  blk/.style={draw, rounded corners=1pt, fill=xfill, minimum height=8mm, minimum width=12mm, align=center, inner sep=1.5pt},
+  mem/.style={draw, fill=white, minimum height=6mm, align=center, inner sep=1.5pt},
+  stg/.style={xgray, font=\tiny},
+  >={Stealth[length=1.5mm]}]
+  \node[blk] (ring) {delay line\\read/write};
+  \node[blk, right=of ring] (sub) {$d=x$\\$-\,x(n{-}N)$};
+  \node[blk, right=of sub] (mul) {$d\cdot T[i_b]$\\$b=0,1,2$\\6 DSPs};
+  \node[blk, right=of mul] (s) {$S_b\mathrel{+}=$\\$3\times$ 48 bits};
+  \node[blk, right=of s] (wb) {write\\back};
+  \node[mem, below=6mm of mul] (rom) {twiddle ROM, 3 ports};
+  \node[mem, left=3mm of rom] (ix) {$i_b=(m k_b)\bmod N$};
+  \node[mem, above=5mm of $(s)!0.5!(wb)$] (acc) {accumulators: $C\times 6\times 48$ bits};
+  \node[mem, above=5mm of ring] (dl) {$C\times N\times 16$ bits};
+  \draw[->] (ring) -- (sub); \draw[->] (sub) -- (mul); \draw[->] (rom) -- (mul);
+  \draw[->] (ix) -- (rom);
+  \draw[->] (mul) -- (s); \draw[->] (s) -- (wb);
+  \draw[<->] (dl) -- (ring);
+  \draw[->] (acc.south -| s.north) -- (s.north);
+  \draw[->] (wb.north) -- (acc.south -| wb.north);
+  \node[left=2mm of ring, align=center] (x) {$x$,\\ch};
+  \draw[->] (x) -- (ring);
+  \foreach \n/\t in {ring/E0, sub/E1, mul/E2, s/E3, wb/E4} \node[stg, below=0.6mm of \n.south west, anchor=north west] {\t};
+\end{tikzpicture}
+\caption{\insn{phh.push} datapath. E0--E4: pipeline stages; one operation in flight, five-cycle
+latency. The three orders are computed in parallel.}
+\label{fig:core}
+\end{figure}
+
+\subsection{NEORV32 integration and software}
+A small adapter decodes CUSTOM-0 instructions with $\textit{funct7}=0000011$ and
+$\textit{funct3}=0\texttt{xx}$ and starts the core; for every other instruction routed to the CFU
+it never asserts valid, so the CPU raises an illegal-instruction exception after its CFU timeout.
+A script generates single-file drop-ins for NEORV32 v1.13.8.2 and later and for earlier versions.
+A C header provides the intrinsics through the assembler's \texttt{.insn} directive (stock GCC and
+Clang), a bit-exact software model of the unit, and the restraint and ratio helpers. A plain-C
+baseline computes the same sliding DFTs in software, for the benchmark and as an equivalence check.
+
+% ------------------------------------------------------------------------------------------------
+\section{Verification}
+\label{sec:verif}
+Table~\ref{tab:verif} lists the checks. The Python golden model defines the semantics; its
+self-checks include the exactness of~(\ref{eq:direct}) against direct sums for random orders and
+four $(N, C)$ configurations. Two stateful vector sequences drive the RTL: 5,227 vectors through
+the NEORV32 drop-in ($N=80$, $C=16$) and 707 through the core with $N=15$, $C=4$ (a
+non-power-of-two $N$); both include mid-run changes of the orders, order 0 and an out-of-range
+order. Eight bugs planted one at a time in the RTL were all caught. On the complete NEORV32 the
+firmware runs a vector sequence that reaches a full window through the real instructions, checks
+that reserved encodings trap without side effects, runs a relay demonstration that must print the
+same 38 lines and checksum as the software model, and checks that the software baseline and the
+unit end the benchmark with identical phasors.
+
+\begin{table}[t]
+\caption{Verification}
+\label{tab:verif}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{5.5cm}@{}}
+\toprule
+Level & Checks \\
+\midrule
+Golden model (Python) & invariant (\ref{eq:direct}) for random orders at 4 configurations; magnitudes and 2nd/5th ratios of a known signal; orders, defaults, info words; 48-bit wrap; fill \\
+RTL unit (GHDL) & 5,227 + 707 vectors, result and 5-cycle latency; 6 reserved encodings never complete and change no state \\
+Mutation & 8 planted bugs (index wrap, order range, clears, fill, sign extension, twiddle component, sync defaults), all detected \\
+C model & all vectors; baseline = model bit for bit; ratio and restraint vs.\ double precision on random phasor pairs (ratio error $<1.5\times10^{-5}$, no decision differs away from the threshold) \\
+Full NEORV32 v1.13.8.2 & 853 vectors, traps, demo identical to the model, software = hardware phasors: 917 checks, 0 errors \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The demonstration feeds three synthetic cases to a 2-winding element with 15\,\% and 35\,\%
+blocking levels: inrush from one winding (100$^\circ$ conduction pulses, about 33\,\% 2nd harmonic,
+decaying), a through-load current that turns into an internal fault in the middle of a cycle, and
+an overexcitation-like current with 45\,\% 5th harmonic. Inrush and overexcitation stay blocked in
+every cycle. The fault is blocked by the 2nd harmonic in the cycle that contains its inception, and
+trips in the next one, when the window sees only the fault: the step inside the window reads as
+2nd harmonic. That one-cycle delay is a property of every one-cycle Fourier filter, not of this
+implementation.
+
+% ------------------------------------------------------------------------------------------------
+\section{Measurement Behaviour}
+\label{sec:quality}
+There is no public conformance test for harmonic restraint comparable to the synchrophasor
+standard, so we measured the arithmetic against known signals on the bit-exact model: 60\,Hz,
+$N=80$, sampling fixed at 4,800\,Hz (no frequency tracking, the worst case for a fixed window),
+phasors evaluated at every sample after the window filled.
+
+At nominal frequency the ratios are exact to the arithmetic. Off nominal, the window leaks
+(Fig.~\ref{fig:ratio}): at 57 and 63\,Hz the measured ratio of a signal with 20\,\% 2nd harmonic
+swings between 0.13 and 0.27 within a cycle, and a pure sinusoid shows up to 7.1\,\% spurious 2nd
+harmonic and 2.2\,\% spurious 5th, below the blocking levels. The fundamental magnitude errs by up
+to 4\,\%. With a fully offset fault current and no harmonics, the worst spurious 2nd harmonic after
+the fill is 9.2\,\% for a 20\,ms DC time constant and below 5\,\% for 50\,ms and longer. Across
+57--63\,Hz the inrush and overexcitation test currents stay blocked at every evaluation, with
+minimum ratios of 0.261 (against 0.15) and 0.377 (against 0.35). Relays that operate far from
+nominal frequency track it by adjusting the sample clock; that remains outside the unit.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_ratio.pdf}
+\caption{Measured 2nd-harmonic ratio off nominal frequency, fixed sampling (bit-exact model,
+$N=80$): band of a signal with 20\,\% 2nd harmonic, and the spurious ratio of a pure sinusoid.}
+\label{fig:ratio}
+\end{figure}
+
+% ------------------------------------------------------------------------------------------------
+\section{Evaluation}
+\label{sec:eval}
+
+\subsection{Setup}
+The firmware runs on the complete NEORV32 v1.13.8.2 in GHDL~\cite{ghdl} simulation: RV32IMC with
+the fast (DSP) multiplier, single core, 100\,MHz; cycles come from \texttt{mcycle}. The task is the
+front end of a 2-winding relay: six terminal currents need the fundamental, and three differential
+currents need the fundamental, 2nd and 5th harmonics, 15 sliding DFTs per sample. The baseline is
+plain C at \texttt{-O2} with 64-bit accumulators and index tables for $(m\,k)\bmod N$, which gives
+exactly the unit's results. With Xphasorh, C computes the differential currents and issues nine
+\insn{phh.push} and one \insn{phh.tick} per sample; the unit computes three orders on every channel.
+
+\subsection{Performance}
+The front end costs \textbf{354 cycles per sample with Xphasorh against 3,095} for the baseline,
+8.7$\times$ fewer (Table~\ref{tab:perf}). Before the hardware existed we had estimated about 286
+cycles from the measured cost of a Xphasor push; the difference is the differential-current
+computation and the loop, which stay in software. One evaluation of the restraint for three
+phases costs 4,054 cycles in both versions. Fig.~\ref{fig:load} converts the per-sample costs
+(measured at $N=80$) to processor load at 16, 32 and 80 samples per cycle with eight evaluations
+per cycle: at 80 samples per cycle the load falls from 16.8\,\% to 3.6\,\%, 4.6$\times$ overall; at
+16 samples per cycle from 4.9\,\% to 2.3\,\%. Once the per-sample work is in the unit, the
+evaluations, which we did not optimize, are most of what remains. Relays with more inputs scale the
+per-sample part, not the evaluations of the differential element.
+
+\begin{table}[t]
+\caption{Cycles on the NEORV32 (2-winding front end, $N=80$)}
+\label{tab:perf}
+\centering
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Implementation & Cycles (160 samples) & Per sample \\
+\midrule
+C, 15 sliding DFTs, 64-bit & 495,213 & 3,095.0 \\
+\textbf{Xphasorh}, 9 push + tick & \textbf{56,648} & \textbf{354.0} \\
+\midrule
+Evaluation, 3 phases & \multicolumn{2}{r}{4,054 (both cases)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_load.pdf}
+\caption{Processor load of the 2-winding front end at 60\,Hz on a 100\,MHz NEORV32, by samples per
+cycle (spc). Hatched: restraint evaluated eight times per cycle.}
+\label{fig:load}
+\end{figure}
+
+\subsection{Area and timing}
+We synthesized with GHDL, Yosys~\cite{yosys} and nextpnr~\cite{nextpnr} for an LFE5U-45F
+(CABGA381, speed grade 6) at a 100\,MHz target with three placement seeds (Table~\ref{tab:area}).
+In the same NEORV32 SoC (RV32IMC with the fast multiplier, 16\,KB IMEM, 8\,KB DMEM, UARTs, GPIO,
+SPI, CLINT, watchdog, bootloader), Xphasorh with $C=16$ adds 996 LUT4, 173 carry cells, 1,123
+flip-flops, five block RAMs (delay line and three ROM ports) and six DSPs. The maximum frequency,
+78--82\,MHz, stays within the seed-to-seed spread of the base SoC (81--83\,MHz): the unit is not on
+the critical path. Alone, it closes at 91--92\,MHz; going from 8 to 16 channels doubles its LUTs,
+in multiplexer cells, but not its registers or DSPs.
+
+\begin{table}[t]
+\caption{ECP5 LFE5U-45F, NEORV32 v1.13.8.2 SoC}
+\label{tab:area}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.0pt}
+\begin{tabular}{@{}lrrrrrl@{}}
+\toprule
+Variant & LUT4 & CCU2C & FF & EBR & DSP & Fmax, 3 seeds (MHz) \\
+\midrule
+Base (no CFU) & 3,782 & 414 & 1,853 & 14 & 4 & 82.7 / 82.0 / 81.1 \\
+Example CFU & 4,215 & 510 & 2,145 & 14 & 4 & 70.0 / 79.4 / 78.2 \\
+\textbf{Xphasorh}, $C{=}16$ & \textbf{4,778} & \textbf{587} & \textbf{2,976} & \textbf{19} & \textbf{10} & 79.8 / 78.1 / 81.6 \\
+\midrule
+Unit alone, $C{=}8$ & 1,023 & 173 & 1,079 & 4 & 6 & 90.7 / 91.9 / 92.2 \\
+Unit alone, $C{=}16$ & 2,085 & 173 & 1,089 & 5 & 6 & 91.2 / 92.2 / 92.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------------------------------------
+\section{Limitations}
+All results come from simulation and synthesis; we have not measured an FPGA board, a real
+current transformer or ADC, or power consumption, and the signals are synthetic. The package
+computes phasors and the restraint comparison; it is not a relay, it does no frequency tracking,
+compensation or cross-phase blocking, and the 15\,\% and 35\,\% levels are illustrations, not
+settings advice. The per-sample costs were measured at $N=80$ and scaled to other sample rates.
+The NEORV32 is a multi-cycle core; on a pipelined core both versions would be faster and the ratio
+would change. The method is classical and the novelty is narrow: an instruction-set interface,
+an evolution of Xphasor. Our literature search was not exhaustive; we claim only that we did not
+find an equivalent instruction-set interface.
+
+% ------------------------------------------------------------------------------------------------
+\section{Artifact Availability}
+The Xphasorh package (version 0.1.0) contains the specification, the portable VHDL core, the
+NEORV32 adapter and drop-ins, the testbenches, vectors and mutation script, the golden model, the
+C header and model, the relay demonstration, the NEORV32 firmware with the baseline, the study,
+and the synthesis scripts. It is distributed through the ExtenSilica registry of RISC-V extension
+packages~\cite{extensilica} under the Apache-2.0 license. The raw outputs and the scripts that
+produce every table and figure in this paper are included in the package and in the source files
+of this preprint.
+
+\begin{flushleft}
+\footnotesize
+Registry entry (xphasorh 0.1.0): \textbf{[URL to be inserted]}\\
+Archived artifacts (Zenodo): \textbf{[DOI to be inserted]}
+\end{flushleft}
+
+% ------------------------------------------------------------------------------------------------
+\section{Conclusion}
+Xphasorh moves the per-sample harmonic phasor work of a transformer differential relay into one
+scalar RISC-V instruction per channel and sample, with exact integer semantics. On the NEORV32 it
+cuts that work by 8.7$\times$ and the load of a 2-winding front end at 80 samples per cycle from
+16.8\,\% to 3.6\,\% of a 100\,MHz core, for 996 LUT4, five block RAMs and six DSPs, without becoming
+the critical path. Future work includes measurements on an FPGA board with a real front end,
+frequency tracking through the sample clock, a faster evaluation routine, and relays with more
+windings.
+
+% ------------------------------------------------------------------------------------------------
+\section*{Funding and Competing Interests}
+\emph{Funding.} This research was conducted independently by the author.
+
+\emph{Competing interests.} The author is the founder of ExtenSilica, which operates the
+registry through which the Xphasorh package is distributed. The author declares no other
+competing interests related to this work.
+
+\section*{Acknowledgment}
+Generative AI (Claude, Anthropic) was used to assist with RTL and software implementation,
+simulation scripting and manuscript drafting. The author directed the work, verified the results
+and takes full responsibility for the content.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

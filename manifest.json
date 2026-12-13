@@ -1,0 +1,67 @@
+{
+  "name": "xphasorh",
+  "version": "0.1.0",
+  "description": "Harmonic phasor instructions for protection relays: per channel and sample, exact one-cycle sliding DFTs of three selectable harmonic orders (default fundamental, 2nd and 5th for transformer differential restraint), with a portable VHDL core, NEORV32 integration and integer restraint helpers",
+  "author": "ExtenSilica",
+  "isa": "RV32I",
+  "entry": "sh sim/run.sh",
+  "testEntry": "sh tests/run.sh",
+  "execution": {
+    "entry": "sh sim/run.sh",
+    "env": {},
+    "testEntry": "sh tests/run.sh"
+  },
+  "dependencies": {
+    "tools": []
+  },
+  "resolution": {
+    "mode": "host-dependent"
+  },
+  "toolchain": {
+    "external": true,
+    "root": "toolchain",
+    "triple": "riscv64-unknown-elf",
+    "version": "13.2.0"
+  },
+  "targets": {
+    "neorv32": {
+      "rtl": "rtl/neorv32/neorv32_cpu_alu_cfu.vhd",
+      "isa": "rv32i",
+      "status": "working",
+      "notes": "Drop-in NEORV32 CFU for v1.13.8.2+ (rtl/neorv32/legacy/ for older versions), NS = 80, NCH = 16; verified in GHDL on v1.13.8.2, see examples/neorv32"
+    },
+    "portable": {
+      "rtl": "rtl/xphasorh_core.vhd",
+      "isa": "rv32i",
+      "status": "working",
+      "notes": "SoC-independent core: start/funct3/rs1/rs2 -> result/valid, 5-cycle latency, generics NS and NCH"
+    }
+  },
+  "keywords": [
+    "risc-v",
+    "extension",
+    "protection-relay",
+    "transformer-differential",
+    "harmonic-restraint",
+    "inrush",
+    "overexcitation",
+    "phasor",
+    "sliding-dft",
+    "power-grid",
+    "neorv32",
+    "vhdl",
+    "fpga",
+    "xphasorh"
+  ],
+  "license": "Apache-2.0",
+  "repository": "https://github.com/ExtenSilica/xphasorh",
+  "homepage": null,
+  "standardStatus": "custom",
+  "authority": "ExtenSilica",
+  "payloadHash": "",
+  "checksums": {
+    "payload": "sha256:c4352a35ff4a5f5b8654d8f2201dbe511261687703e953dd8aeda552a263e216",
+    "archive": ""
+  },
+  "payloadSize": 0
+}
