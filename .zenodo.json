@@ -1,0 +1,12 @@
+{
+  "title": "Xphasorh: Harmonic Phasor Instructions for Transformer Differential Protection on Small RISC-V Cores",
+  "license": "apache-2.0",
+  "upload_type": "software",
+  "version": "0.1.0",
+  "creators": [
+    {
+      "name": "Pedroni, Felipe Thomaz",
+      "affiliation": "ExtenSilica"
+    }
+  ]
+}
