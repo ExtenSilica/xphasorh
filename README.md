@@ -14,6 +14,8 @@ harmonic-restraint element with a few reads and integer comparisons.
 CUSTOM-0, `funct7 = 0000011` (Xcrcind 0000000, Xsatlink 0000001, Xphasor 0000010).
 Specification: `docs/spec.md`. Summary in Portuguese: `docs/LEIAME.md`.
 
+**DOI:** [10.5281/zenodo.25167805](https://doi.org/10.5281/zenodo.25167805) · **Paper:** [10.5281/zenodo.25169453](https://doi.org/10.5281/zenodo.25169453)
+
 All results are from simulation (GHDL) and synthesis reports (Yosys/nextpnr, Lattice ECP5).
 Nothing here was measured on an FPGA board or on silicon, and there is no power figure.
 
