@@ -32,9 +32,10 @@ Medido no NEORV32 v1.13.8.2 em simulação (GHDL), relé de transformador de 2 e
 | C puro (15 DFTs deslizantes exatas) | 3.095 | 14,9 % |
 | **Xphasorh** | **354** | **1,7 %** |
 
-**8,7× mais rápido** por amostra. Com a avaliação da restrição 8 vezes por ciclo (1,95 % nos
+Essa conta mede só o laço por amostra. A chamada inteira, medida no servidor da ExtenSilica, fica
+**3,7× mais rápida** em tempo. Com a avaliação da restrição 8 vezes por ciclo (1,95 % nos
 dois casos), o total cai de 16,8 % para 3,6 %. Antes do hardware existir, estimamos cerca de
-11×; o valor medido é 8,7×, porque as correntes diferenciais e o laço continuam em software.
+286 ciclos por amostra; o valor medido é 354, porque as correntes diferenciais e o laço continuam em software.
 
 Área (ECP5, dentro do SoC NEORV32): +996 LUT4, +1.123 FF, +5 blocos de RAM, +6 multiplicadores;
 frequência máxima de 78–82 MHz contra 81–83 MHz sem a extensão.

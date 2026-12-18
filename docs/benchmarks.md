@@ -38,7 +38,8 @@ compensation) need the fundamental, the 2nd and the 5th harmonic. 160 samples of
 | sw | 495,213 | 3,095.0 |
 | **xphh** | **56,648** | **354.0** |
 
-**8.7× faster (88.6 % fewer cycles) per sample.** Before the hardware existed, a software-only
+These counts time only the per-sample loop. The gain of a whole call, measured on the ExtenSilica
+server, is 3.7× in time (see the README). Before the hardware existed, a software-only
 measurement and the Xphasor push cost led us to estimate about 286 cycles per sample (≈ 11×);
 the real figure is 354, mostly because the differential currents and the loop stay in software.
 

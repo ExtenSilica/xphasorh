@@ -14,24 +14,24 @@ harmonic-restraint element with a few reads and integer comparisons.
 CUSTOM-0, `funct7 = 0000011` (Xcrcind 0000000, Xsatlink 0000001, Xphasor 0000010).
 Specification: `docs/spec.md`. Summary in Portuguese: `docs/LEIAME.md`.
 
-**DOI:** [10.5281/zenodo.25167805](https://doi.org/10.5281/zenodo.25167805) · **Paper:** [10.5281/zenodo.25169453](https://doi.org/10.5281/zenodo.25169453)
+**DOI:** [10.5281/zenodo.25167805](https://doi.org/10.5281/zenodo.25167805) · **Paper:** [10.5281/zenodo.25400620](https://doi.org/10.5281/zenodo.25400620)
 
 All results are from simulation (GHDL) and synthesis reports (Yosys/nextpnr, Lattice ECP5).
 Nothing here was measured on an FPGA board or on silicon, and there is no power figure.
 
 ## Results
 
-Measured on NEORV32 v1.13.8.2 in GHDL (`docs/benchmarks.md`), 2-winding transformer
-differential front end (6 terminal currents, 3 differential currents with fundamental, 2nd and
-5th harmonic), 80 samples per cycle:
+2-winding transformer differential front end (6 terminal currents, 3 differential currents with
+fundamental, 2nd and 5th harmonic), 80 samples per cycle, one call over 160 samples
+(ExtenSilica server, NEORV32 v1.13.8.2, ECP5 LFE5U-45F, five place-and-route seeds):
 
-| | cycles per sample | CPU at 60 Hz, 100 MHz |
+| | cycles | time |
 |---|---:|---:|
-| plain C (15 exact sliding DFTs) | 3,095 | 14.9 % |
-| **Xphasorh** (9 `phh.push` + `phh.tick`) | **354** | **1.7 %** |
+| plain C (15 exact sliding DFTs) | 436,863 | 5,367.109 µs |
+| **Xphasorh** (9 `phh.push` + `phh.tick`) | **116,036** | **1,444.608 µs** |
 
-**8.7× faster** per sample; with the restraint evaluated 8 times per cycle (1.95 % in both
-cases) the total goes from 16.8 % to 3.6 %. Phasors equal bit for bit between the two.
+**3.7× faster** in time, at the median Fmax of each core. The cycles include an empty call of 34.
+Phasors equal bit for bit between the two.
 
 - **Verification:** golden model with self-checks; 5,227 + 707 vectors on the RTL (two
   configurations), 6 reserved encodings rejected; 8 planted RTL bugs, all caught; on the
@@ -39,8 +39,8 @@ cases) the total goes from 16.8 % to 3.6 %. Phasors equal bit for bit between th
 - **Quality** (`docs/quality.md`): exact at nominal frequency; with fixed sampling at 57–63 Hz,
   up to 7 % spurious 2nd harmonic on a pure tone and ±1/3 swing of a 20 % ratio; inrush and
   overexcitation-like test currents stay blocked at every evaluation.
-- **Area** (`docs/synthesis.md`, ECP5): in the NEORV32 SoC +996 LUT4, +1,123 FF, +5 block RAMs,
-  +6 multipliers; Fmax 78–82 MHz against 81–83 MHz without CFU (not on the critical path).
+- **Area** (ECP5, same SoC): +1,769 LUT4, +1,219 FF, +2 block RAMs, +6 multipliers; median Fmax
+  80.30 MHz against 81.39 MHz without the CFU, inside the spread between seeds.
 
 ## What is in the package
 
