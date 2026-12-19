@@ -1,0 +1,14 @@
+n_out=240
+# One rule for the five extensions: word loads, the fastest software we know for
+# the same output, and each side on its best core. Of the 16 cores without the
+# 16 MHz path (Zbb with the fast shifter), this one wins or ties within 1.1%.
+# xs_user.c: only the last phasors count, so each side processes the last cycle.
+# xs_second.c: every phasor up to date at every sample, as a relay needs.
+ref.march=rv32imc_zicsr_zifencei
+ref.xcfu=true
+ref.zbb=false
+ref.fast_shift=true
+acc.march=rv32imc_zicsr_zifencei
+acc.xcfu=true
+acc.zbb=false
+acc.fast_shift=true

@@ -22,15 +22,21 @@ Nothing here was measured on an FPGA board or on silicon, and there is no power 
 ## Results
 
 2-winding transformer differential front end (6 terminal currents, 3 differential currents with
-fundamental, 2nd and 5th harmonic), 80 samples per cycle, one call over 160 samples
+fundamental, 2nd and 5th harmonic), 80 samples per cycle, one call over 160 samples or the last 80
 (ExtenSilica server, NEORV32 v1.13.8.2, ECP5 LFE5U-45F, five place-and-route seeds):
 
-| | cycles | time |
-|---|---:|---:|
-| plain C (15 exact sliding DFTs) | 436,863 | 5,367.109 µs |
-| **Xphasorh** (9 `phh.push` + `phh.tick`) | **116,036** | **1,444.608 µs** |
+| task | side | cycles | time |
+|---|---|---:|---:|
+| every phasor up to date at every sample | C, 15 exact sliding DFTs | 187,453 | 2,302.728 µs |
+| | **Xphasorh** (9 `phh.push` + `phh.tick`) | **23,806** | **296.040 µs** |
+| only the last phasors | C, folded DFTs of the last cycle | 35,737 | 438.666 µs |
+| | **Xphasorh** | **12,448** | **154.595 µs** |
 
-**3.7× faster** in time, at the median Fmax of each core. The cycles include an empty call of 34.
+A relay decides at every sample: there the extension is **7.8× faster** in time than the fastest
+software we know. When only the last phasors are used, it is **2.8× faster**. Times are at the
+median Fmax of each core, and the cycles include an empty call of 34. The software has no tables
+besides 320 bytes of DFT coefficients. Both sides are in [`examples/server/`](examples/server/).
+Earlier versions of this page showed 3.7×. That comparison used software that was not the fastest one we know; the erratum is on the [extension page](https://extensilica.com/package/xphasorh).
 Phasors equal bit for bit between the two.
 
 - **Verification:** golden model with self-checks; 5,227 + 707 vectors on the RTL (two
