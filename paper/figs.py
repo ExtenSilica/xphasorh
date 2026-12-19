@@ -33,5 +33,3 @@ ax.grid(alpha=0.25, lw=0.5)
 ax.legend(fontsize=6.2, frameon=False, loc="lower center", ncol=1, bbox_to_anchor=(0.5, 1.0))
 fig.tight_layout(pad=0.3)
 fig.savefig("fig_ratio.pdf")
-
-print(dict(sw=sw, hw=hw, dec=dec, ev=round(ev, 3)))
