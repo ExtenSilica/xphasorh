@@ -38,7 +38,7 @@ present Xphasorh, a custom RV32 extension whose main instruction updates, for on
 sample, exact one-cycle sliding DFTs of three selectable harmonic orders. The signal processing is
 not new: harmonic restraint is the standard design of these relays and the filter is the
 one-cycle Fourier filter computed as a modulated sliding DFT. The contribution is the
-instruction-set interface, its exact integer semantics and their evaluation. On the lean NEORV32 v1.13.8.2, one call of 160 samples (two nominal cycles at $N=80$) costs 116{,}036 cycles and 1{,}444.608\,$\mu$s with Xphasorh, against 436{,}863 cycles and 5{,}367.109\,$\mu$s for the C reference: 3.8$\times$ fewer cycles and 3.7$\times$ less time. At 60\,Hz and 80 samples per cycle that front end is 16.1\,\% of the core without the unit and 4.3\,\% of the core with it. The phasors are equal bit for bit, and a relay demonstration prints the same decisions on the processor and on the software model. On an ECP5-45k the unit adds 1{,}769 LUT4, 1{,}219 flip-flops, two block RAMs and six DSP blocks. Five seeds give a median Fmax of 80.30\,MHz (76.14--81.66) against 81.39\,MHz (73.78--81.91) without the unit. All RTL, models, tests and firmware are released as an open package.
+instruction-set interface, its exact integer semantics and their evaluation. On the lean NEORV32 v1.13.8.2, we measure two tasks. When every phasor is up to date at every sample, as a relay needs, 160 samples (two nominal cycles at $N=80$) cost 23{,}806 cycles and 296.040\,$\mu$s with Xphasorh, against 187{,}453 cycles and 2{,}302.728\,$\mu$s for the fastest C we know: 7.8$\times$ less time. When only the last phasors are used, a DFT of the last cycle is enough, and the gain falls to 2.8$\times$: 12{,}448 cycles and 154.595\,$\mu$s against 35{,}737 cycles and 438.666\,$\mu$s. At 60\,Hz and 80 samples per cycle the front end of a relay is 6.9\,\% of the core without the unit and 0.9\,\% of the core with it. The phasors are equal bit for bit, and a relay demonstration prints the same decisions on the processor and on the software model. On an ECP5-45k the unit adds 1{,}769 LUT4, 1{,}219 flip-flops, two block RAMs and six DSP blocks. Five seeds give a median Fmax of 80.30\,MHz (76.14--81.66) against 81.39\,MHz (73.78--81.91) without the unit. All RTL, models, tests and firmware are released as an open package.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -297,12 +297,12 @@ $N=80$): band of a signal with 20\,\% 2nd harmonic, and the spurious ratio of a 
 \label{sec:eval}
 
 \subsection{Setup}
-Both functions run in one binary on the lean core: RV32IMC, the CFU enabled, the fast shifter on, Zbb off, caches off. The toolchain is the pinned set in Section~\ref{sec:artifacts}. The reference builds the index table and then runs the 15 sliding DFTs of the 2-winding front end: six terminal currents at the fundamental, and three differential currents at the fundamental, 2nd and 5th. The extension computes the differential currents in C and issues nine \insn{phh.push} and one \insn{phh.tick} per sample. The call covers 160 samples and stores the 15 phasors. The restraint evaluation is not in the call. Every measured function and the measurement window start on a 4-byte boundary, because on this core the position of the code changes the count. An empty call costs 34 cycles. The reference time uses the median Fmax of the SoC without the CFU; the extension time uses the SoC with it.
+Both functions run in one binary on the lean core: RV32IMC, the CFU enabled, the fast shifter on, Zbb off, caches off. The toolchain is the pinned set in Section~\ref{sec:artifacts}. The work is the 2-winding front end: six terminal currents at the fundamental, and three differential currents at the fundamental, 2nd and 5th. There are two references. The first keeps the 15 phasors up to date at every sample, as a relay that decides at every sample needs. It reads the sample that leaves the window from the input, loads the six twiddles once per sample, and keeps each sum in two words, so every product fits in 32 bits. The second computes only the phasors after the last sample, from the last 80 samples: samples whose twiddles differ by a sign are added first, and each product then serves four or more of them. Both have only the 320 bytes of DFT coefficients as a table. Every core of the NEORV32 without the 16\,MHz path (Zbb together with the fast shifter) was tried for the software, 16 in all, with Zba, Zbb, Zbs, Zicond and the fast shifter on and off; this one wins or ties within 1.1\,\%. The C sources of both sides are in \texttt{examples/server/} of the repository. The extension computes the differential currents in C and issues nine \insn{phh.push} and one \insn{phh.tick} per sample. The first task covers 160 samples and the second the last 80; on both sides and in both tasks the call stores the 15 phasors after the last sample. The restraint evaluation is not in the call. Every measured function and the measurement window start on a 4-byte boundary, because on this core the position of the code changes the count. An empty call costs 34 cycles. The reference time uses the median Fmax of the SoC without the CFU; the extension time uses the SoC with it.
 
 \subsection{Performance}
-Table~\ref{tab:perf} gives the call. After the empty call the ratio is $436{,}829/116{,}002 = 3.77$ in cycles and $5{,}367.109/1{,}444.608 = 3.72$ in time. The net cycles divided by 160 samples are 2{,}730 and 725, including the index table and the store.
+Table~\ref{tab:perf} gives both tasks. After the empty call the ratios are $187{,}419/23{,}772 = 7.88$ in cycles and $2{,}302.728/296.040 = 7.78$ in time with the phasors at every sample, and $35{,}703/12{,}414 = 2.88$ and $438.666/154.595 = 2.84$ for the last phasors only. The output of the harness is the same in both, so the second, smaller gain is the one against the fastest software for that output. The first is the one that matters to a relay.
 
-At 60\,Hz and 80 samples per cycle the 160 samples last $2/60$\,s. The platform times are then 16.1\,\% of the core without the unit and 4.3\,\% of the core with it. Those shares are the front end only. The eight restraint evaluations per cycle were not remeasured, so they are not added here.
+At 60\,Hz and 80 samples per cycle the 160 samples last $2/60$\,s. With the phasors at every sample, the platform times are then 6.9\,\% of the core without the unit and 0.9\,\% of the core with it. Those shares are the front end only. The eight restraint evaluations per cycle were not remeasured, so they are not added here.
 
 \begin{table}[t]
 \caption{One call, 2-winding front end, 160 samples at $N=80$}
@@ -313,8 +313,12 @@ At 60\,Hz and 80 samples per cycle the 160 samples last $2/60$\,s. The platform 
 \toprule
 Implementation & Cycles & Time ($\mu$s) \\
 \midrule
-C, 15 sliding DFTs & 436{,}863 & 5{,}367.109 \\
-\textbf{Xphasorh} & \textbf{116{,}036} & \textbf{1{,}444.608} \\
+\multicolumn{3}{@{}l@{}}{\emph{Phasors at every sample}} \\
+C, 15 sliding DFTs & 187{,}453 & 2{,}302.728 \\
+\textbf{Xphasorh} & \textbf{23{,}806} & \textbf{296.040} \\
+\multicolumn{3}{@{}l@{}}{\emph{Last phasors only}} \\
+C, folded DFTs of one cycle & 35{,}737 & 438.666 \\
+\textbf{Xphasorh} & \textbf{12{,}448} & \textbf{154.595} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -371,10 +375,30 @@ The client prints \texttt{https://extensilica.com/try/<id>}. That address is the
 The server uses one pinned toolchain. The core is NEORV32 commit \texttt{aed9ee48} (hardware version 1.13.8.2). The compiler is xPack riscv-none-elf-gcc 15.2.0-1. The simulators are Verilator 5.055, from oss-cad-suite 2026-12-10, and GHDL 6.1.0. Synthesis is GHDL 6.1.0 to Verilog, Yosys 0.71+230 and nextpnr-ecp5 0.11.1-152, on an ECP5-45k in a CABGA381 package, speed grade 6, with a 100\,MHz target and five placement seeds. The SoC is the lean one: RV32IMC, caches off, 16\,KB instruction memory, 8\,KB data memory, CLINT and UART0 on, and the other peripherals off. The reported time is the measured cycles minus one empty call, divided by the median Fmax of the side named with the reading.
 
 \section*{Erratum}
-This version replaces the cycle counts of the first version. On this core the position of the code changes the count: a function that starts on a halfword takes other fetches than one that starts on a word. The first version left that position to the linker. Now every function and the measurement window start on a 4-byte boundary, and one empty call costs 34 cycles. The reference goes from 437{,}841 to 436{,}863 cycles and the extension from 116{,}996 to 116{,}036. The times go from 5{,}379.113 to 5{,}367.109\,$\mu$s and from 1{,}456.55 to 1{,}444.608\,$\mu$s. The gain in time stays at 3.7$\times$; in cycles it goes from 3.7$\times$ to 3.8$\times$. The source, the RTL, the area and the Fmax are the same.
+This version replaces the comparison of the previous versions, which was made against software that was not the fastest one we know. There were two causes. The harness read the samples byte by byte on both sides, and the reference did redundant work: a delay line of its own, an index table, and two 64-bit products per phasor. The software was written again under one rule, the same for our five extensions: word loads, the fastest algorithm we know for the same output, and each side on its best core. The extension side got the same care. Table~\ref{tab:errata} has both measurements. The previous versions did not separate the two tasks. The gain of a relay rises because the extension side lost more byte loads than the software, and the last-only gain is new. The share of the core goes from 16.1\,\% to 6.9\,\% in software and from 4.3\,\% to 0.9\,\% with the unit. Version 2 had already corrected the first one for the position of the code. The RTL, its area and its Fmax are the same. This version corrects errors of method in the original measurement. Faster software references published after this date will be reflected on the page of the extension at extensilica.com, not in new versions of this preprint.
+
+\begin{table}[t]
+\caption{Erratum: the previous version and this one}
+\label{tab:errata}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & Software & Extension & Gain in time \\
+\midrule
+Previous, cycles & 436{,}863 & 116{,}036 &  \\
+Previous, $\mu$s & 5{,}367.109 & 1{,}444.608 & 3.7$\times$ \\
+Every sample, cycles & 187{,}453 & 23{,}806 &  \\
+Every sample, $\mu$s & 2{,}302.728 & 296.040 & 7.8$\times$ \\
+Last only, cycles & 35{,}737 & 12{,}448 &  \\
+Last only, $\mu$s & 438.666 & 154.595 & 2.8$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Conclusion}
-Xphasorh moves the per-sample harmonic phasor work of a transformer differential relay into one scalar RISC-V instruction per channel and sample, with exact integer semantics. On the lean NEORV32 the measured front end, 160 samples, takes 116{,}036 cycles and 1{,}444.608\,$\mu$s against 436{,}863 cycles and 5{,}367.109\,$\mu$s in C. At 60\,Hz and 80 samples per cycle that is 16.1\,\% of the core without the unit and 4.3\,\% of the core with it. The unit adds 1{,}769 LUT4, 1{,}219 flip-flops, two block RAMs and six DSPs, and its median Fmax is 80.30\,MHz (76.14--81.66). Future work includes a board measurement, frequency tracking through the sample clock, a faster restraint routine, and relays with more windings.
+Xphasorh moves the per-sample harmonic phasor work of a transformer differential relay into one scalar RISC-V instruction per channel and sample, with exact integer semantics. On the lean NEORV32 the measured front end, 160 samples, takes 23{,}806 cycles and 296.040\,$\mu$s against 187{,}453 cycles and 2{,}302.728\,$\mu$s in C when every phasor is up to date at every sample, and 12{,}448 cycles against 35{,}737 when only the last ones are used: 7.8$\times$ and 2.8$\times$ less time. At 60\,Hz and 80 samples per cycle the relay front end is 6.9\,\% of the core without the unit and 0.9\,\% of the core with it. The unit adds 1{,}769 LUT4, 1{,}219 flip-flops, two block RAMs and six DSPs, and its median Fmax is 80.30\,MHz (76.14--81.66). Future work includes a board measurement, frequency tracking through the sample clock, a faster restraint routine, and relays with more windings.
 
 % ------------------------------------------------------------------------------------------------
 
