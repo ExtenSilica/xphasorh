@@ -1,3 +1,7 @@
+> Medições históricas do SoC anterior; os números atuais estão no README e na página da extensão.
+>
+> Historical measurements of the previous SoC; the current numbers are in the README and on the extension page.
+
 # Benchmarks: cycles on the NEORV32
 
 NEORV32 v1.13.8.2, single core, RV32IMC with the fast multiplier, simulated in GHDL

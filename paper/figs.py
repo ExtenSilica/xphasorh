@@ -34,31 +34,4 @@ ax.legend(fontsize=6.2, frameon=False, loc="lower center", ncol=1, bbox_to_ancho
 fig.tight_layout(pad=0.3)
 fig.savefig("fig_ratio.pdf")
 
-# ---- Fig. load: CPU share of a 100 MHz core vs samples per cycle --------------------------
-txt = (D / "neorv32_run.txt").read_text()
-sw = float(re.search(r"BENCH sw\s+\d+ cycles\s+([\d.]+)", txt).group(1))
-hw = float(re.search(r"BENCH xphh\s+\d+ cycles\s+([\d.]+)", txt).group(1))
-dec = float(re.search(r"BENCH decision \(3 phases, 2nd and 5th restraint\) (\d+)", txt).group(1))
-spcs = [16, 32, 80]
-ev = dec * 8 * 60 / 1e6                    # 8 evaluations per cycle, % of 100 MHz
-fig, ax = plt.subplots(figsize=(W, 1.6))
-y = 0
-ticks, labels = [], []
-for spc in spcs:
-    for name, per, col in (("Xphasorh", hw, GREEN), ("C", sw, "#BDBDBD")):
-        a = per * spc * 60 / 1e6
-        ax.barh(y, a, color=col, edgecolor="#333333", lw=0.4, height=0.7)
-        ax.barh(y, ev, left=a, color="white", edgecolor="#333333", lw=0.4, height=0.7, hatch="////")
-        ax.text(a + ev + 0.25, y, f"{a + ev:.1f} %", va="center", fontsize=6.6)
-        ticks.append(y); labels.append(f"{spc} spc, {name}")
-        y += 1
-    y += 0.5
-ax.set_yticks(ticks, labels, fontsize=6.6)
-ax.invert_yaxis()
-ax.set_xlim(0, 20)
-ax.set_xlabel("CPU share at 60 Hz, 100 MHz core (%)")
-for s in ("top", "right"):
-    ax.spines[s].set_visible(False)
-fig.tight_layout(pad=0.3)
-fig.savefig("fig_load.pdf")
 print(dict(sw=sw, hw=hw, dec=dec, ev=round(ev, 3)))

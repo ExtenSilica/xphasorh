@@ -1,3 +1,5 @@
+> Medições históricas do SoC anterior; os números atuais estão no README e na página da extensão.
+
 # Xphasorh: resumo em português
 
 O Xphasorh ("Xphasor-H") é uma extensão RISC-V para a entrada de sinais da proteção diferencial

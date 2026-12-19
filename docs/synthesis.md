@@ -1,3 +1,7 @@
+> Medições históricas do SoC anterior; os números atuais estão no README e na página da extensão.
+>
+> Historical measurements of the previous SoC; the current numbers are in the README and on the extension page.
+
 # Synthesis: cost on a Lattice ECP5
 
 Out-of-context synthesis and place-and-route with open tools (GHDL, Yosys `synth_ecp5`,

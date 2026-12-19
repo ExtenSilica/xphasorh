@@ -4,11 +4,12 @@
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{listings}
+\lstset{showstringspaces=false,basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,frame=none,xleftmargin=0.5em,aboveskip=3pt,belowskip=3pt}
 \usepackage{array}
 \usepackage{xcolor}
 \usepackage{tikz}
 \usetikzlibrary{positioning,arrows.meta,calc,fit}
-\usepackage{xurl}
 \usepackage[hidelinks]{hyperref}
 \usepackage{cite}
 
@@ -37,14 +38,7 @@ present Xphasorh, a custom RV32 extension whose main instruction updates, for on
 sample, exact one-cycle sliding DFTs of three selectable harmonic orders. The signal processing is
 not new: harmonic restraint is the standard design of these relays and the filter is the
 one-cycle Fourier filter computed as a modulated sliding DFT. The contribution is the
-instruction-set interface, its exact integer semantics and their evaluation. On the full NEORV32
-processor, the front end of a 2-winding relay at 80 samples per cycle costs 354 cycles per sample
-against 3,095 for straightforward C, 8.7$\times$ less; with the restraint evaluated eight times
-per cycle, the load of a 100\,MHz core falls from 16.8\,\% to 3.6\,\%. The phasors are equal bit
-for bit, and a relay demonstration prints the same decisions on the processor and on the software
-model. In a NEORV32 SoC on a Lattice ECP5 the unit adds 996 LUT4, five block RAMs and six DSP
-blocks and is not on the critical path. All RTL, models, tests, firmware and scripts are
-released as an open package.
+instruction-set interface, its exact integer semantics and their evaluation. On the lean NEORV32 v1.13.8.2, one call of 160 samples (two nominal cycles at $N=80$) costs 116{,}036 cycles and 1{,}444.608\,$\mu$s with Xphasorh, against 436{,}863 cycles and 5{,}367.109\,$\mu$s for the C reference: 3.8$\times$ fewer cycles and 3.7$\times$ less time. At 60\,Hz and 80 samples per cycle that front end is 16.1\,\% of the core without the unit and 4.3\,\% of the core with it. The phasors are equal bit for bit, and a relay demonstration prints the same decisions on the processor and on the software model. On an ECP5-45k the unit adds 1{,}769 LUT4, 1{,}219 flip-flops, two block RAMs and six DSP blocks. Five seeds give a median Fmax of 80.30\,MHz (76.14--81.66) against 81.39\,MHz (73.78--81.91) without the unit. All RTL, models, tests and firmware are released as an open package.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -303,120 +297,87 @@ $N=80$): band of a signal with 20\,\% 2nd harmonic, and the spurious ratio of a 
 \label{sec:eval}
 
 \subsection{Setup}
-The firmware runs on the complete NEORV32 v1.13.8.2 in GHDL~\cite{ghdl} simulation: RV32IMC with
-the fast (DSP) multiplier, single core, 100\,MHz; cycles come from \texttt{mcycle}. The task is the
-front end of a 2-winding relay: six terminal currents need the fundamental, and three differential
-currents need the fundamental, 2nd and 5th harmonics, 15 sliding DFTs per sample. The baseline is
-plain C at \texttt{-O2} with 64-bit accumulators and index tables for $(m\,k)\bmod N$, which gives
-exactly the unit's results. With Xphasorh, C computes the differential currents and issues nine
-\insn{phh.push} and one \insn{phh.tick} per sample; the unit computes three orders on every channel.
+Both functions run in one binary on the lean core: RV32IMC, the CFU enabled, the fast shifter on, Zbb off, caches off. The toolchain is the pinned set in Section~\ref{sec:artifacts}. The reference builds the index table and then runs the 15 sliding DFTs of the 2-winding front end: six terminal currents at the fundamental, and three differential currents at the fundamental, 2nd and 5th. The extension computes the differential currents in C and issues nine \insn{phh.push} and one \insn{phh.tick} per sample. The call covers 160 samples and stores the 15 phasors. The restraint evaluation is not in the call. Every measured function and the measurement window start on a 4-byte boundary, because on this core the position of the code changes the count. An empty call costs 34 cycles. The reference time uses the median Fmax of the SoC without the CFU; the extension time uses the SoC with it.
 
 \subsection{Performance}
-The front end costs \textbf{354 cycles per sample with Xphasorh against 3,095} for the baseline,
-8.7$\times$ fewer (Table~\ref{tab:perf}). Before the hardware existed we had estimated about 286
-cycles from the measured cost of a Xphasor push; the difference is the differential-current
-computation and the loop, which stay in software. One evaluation of the restraint for three
-phases costs 4,054 cycles in both versions. Fig.~\ref{fig:load} converts the per-sample costs
-(measured at $N=80$) to processor load at 16, 32 and 80 samples per cycle with eight evaluations
-per cycle: at 80 samples per cycle the load falls from 16.8\,\% to 3.6\,\%, 4.6$\times$ overall; at
-16 samples per cycle from 4.9\,\% to 2.3\,\%. Once the per-sample work is in the unit, the
-evaluations, which we did not optimize, are most of what remains. Relays with more inputs scale the
-per-sample part, not the evaluations of the differential element.
+Table~\ref{tab:perf} gives the call. After the empty call the ratio is $436{,}829/116{,}002 = 3.77$ in cycles and $5{,}367.109/1{,}444.608 = 3.72$ in time. The net cycles divided by 160 samples are 2{,}730 and 725, including the index table and the store.
+
+At 60\,Hz and 80 samples per cycle the 160 samples last $2/60$\,s. The platform times are then 16.1\,\% of the core without the unit and 4.3\,\% of the core with it. Those shares are the front end only. The eight restraint evaluations per cycle were not remeasured, so they are not added here.
 
 \begin{table}[t]
-\caption{Cycles on the NEORV32 (2-winding front end, $N=80$)}
+\caption{One call, 2-winding front end, 160 samples at $N=80$}
 \label{tab:perf}
 \centering
 \footnotesize
 \begin{tabular}{@{}lrr@{}}
 \toprule
-Implementation & Cycles (160 samples) & Per sample \\
+Implementation & Cycles & Time ($\mu$s) \\
 \midrule
-C, 15 sliding DFTs, 64-bit & 495,213 & 3,095.0 \\
-\textbf{Xphasorh}, 9 push + tick & \textbf{56,648} & \textbf{354.0} \\
-\midrule
-Evaluation, 3 phases & \multicolumn{2}{r}{4,054 (both cases)} \\
+C, 15 sliding DFTs & 436{,}863 & 5{,}367.109 \\
+\textbf{Xphasorh} & \textbf{116{,}036} & \textbf{1{,}444.608} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{fig_load.pdf}
-\caption{Processor load of the 2-winding front end at 60\,Hz on a 100\,MHz NEORV32, by samples per
-cycle (spc). Hatched: restraint evaluated eight times per cycle.}
-\label{fig:load}
-\end{figure}
-
 \subsection{Area and timing}
-We synthesized with GHDL, Yosys~\cite{yosys} and nextpnr~\cite{nextpnr} for an LFE5U-45F
-(CABGA381, speed grade 6) at a 100\,MHz target with three placement seeds (Table~\ref{tab:area}).
-In the same NEORV32 SoC (RV32IMC with the fast multiplier, 16\,KB IMEM, 8\,KB DMEM, UARTs, GPIO,
-SPI, CLINT, watchdog, bootloader), Xphasorh with $C=16$ adds 996 LUT4, 173 carry cells, 1,123
-flip-flops, five block RAMs (delay line and three ROM ports) and six DSPs. The maximum frequency,
-78--82\,MHz, stays within the seed-to-seed spread of the base SoC (81--83\,MHz): the unit is not on
-the critical path. Alone, it closes at 91--92\,MHz; going from 8 to 16 channels doubles its LUTs,
-in multiplexer cells, but not its registers or DSPs.
+Table~\ref{tab:area} is the lean SoC with the 16-channel unit. Xphasorh adds 1{,}769 LUT4, 1{,}219 flip-flops, two block RAMs and six DSP blocks. The SoC goes from 12 to 14 block RAMs. The median Fmax falls from 81.39\,MHz to 80.30\,MHz, and the seed ranges overlap.
 
 \begin{table}[t]
-\caption{ECP5 LFE5U-45F, NEORV32 v1.13.8.2 SoC}
+\caption{Lean NEORV32 SoC on an ECP5-45k, five seeds}
 \label{tab:area}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{2.0pt}
-\begin{tabular}{@{}lrrrrrl@{}}
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-Variant & LUT4 & CCU2C & FF & EBR & DSP & Fmax, 3 seeds (MHz) \\
+Variant & LUT4 & FF & EBR & DSP & Median & Range (MHz) \\
 \midrule
-Base (no CFU) & 3,782 & 414 & 1,853 & 14 & 4 & 82.7 / 82.0 / 81.1 \\
-Example CFU & 4,215 & 510 & 2,145 & 14 & 4 & 70.0 / 79.4 / 78.2 \\
-\textbf{Xphasorh}, $C{=}16$ & \textbf{4,778} & \textbf{587} & \textbf{2,976} & \textbf{19} & \textbf{10} & 79.8 / 78.1 / 81.6 \\
-\midrule
-Unit alone, $C{=}8$ & 1,023 & 173 & 1,079 & 4 & 6 & 90.7 / 91.9 / 92.2 \\
-Unit alone, $C{=}16$ & 2,085 & 173 & 1,089 & 5 & 6 & 91.2 / 92.2 / 92.3 \\
+No extension & 3{,}233 & 1{,}504 & 12 & 4 & 81.39 & 73.78--81.91 \\
+\textbf{Xphasorh} & \textbf{5{,}002} & \textbf{2{,}723} & \textbf{14} & \textbf{10} & \textbf{80.30} & \textbf{76.14--81.66} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-% ------------------------------------------------------------------------------------------------
 \section{Limitations}
 All results come from simulation and synthesis; we have not measured an FPGA board, a real
 current transformer or ADC, or power consumption, and the signals are synthetic. The package
 computes phasors and the restraint comparison; it is not a relay, it does no frequency tracking,
 compensation or cross-phase blocking, and the 15\,\% and 35\,\% levels are illustrations, not
-settings advice. The per-sample costs were measured at $N=80$ and scaled to other sample rates.
-The NEORV32 is a multi-cycle core; on a pipelined core both versions would be faster and the ratio
-would change. The method is classical and the novelty is narrow: an instruction-set interface,
+settings advice. The timed call is 160 samples at $N=80$ on the lean SoC, caches off, fast shifter on, Zbb off.
+It was not scaled to other sample rates, and the restraint routine was not included. The NEORV32
+is a multi-cycle core; on a pipelined core both versions would be faster and the ratio would
+change. The method is classical and the novelty is narrow: an instruction-set interface,
 an evolution of Xphasor. Our literature search was not exhaustive; we claim only that we did not
 find an equivalent instruction-set interface.
 
 % ------------------------------------------------------------------------------------------------
-\section{Artifact Availability}
-The Xphasorh package (version 0.1.0) contains the specification, the portable VHDL core, the
-NEORV32 adapter and drop-ins, the testbenches, vectors and mutation script, the golden model, the
-C header and model, the relay demonstration, the NEORV32 firmware with the baseline, the study,
-and the synthesis scripts. It is distributed through the ExtenSilica registry of RISC-V extension
-packages~\cite{extensilica} under the Apache-2.0 license. The raw outputs and the scripts that
-produce every table and figure in this paper are included in the package and in the source files
-of this preprint.
+\section{How to reproduce}
+\label{sec:artifacts}
+The measurements in Section~\ref{sec:eval} are the record the ExtenSilica server keeps for this package, version 0.1.0, under the Apache-2.0 license.
 
-\begin{flushleft}
-\footnotesize
-Registry entry (xphasorh 0.1.0): \textbf{[URL to be inserted]}\\
-Archived artifacts (Zenodo): \textbf{[DOI to be inserted]}
-\end{flushleft}
+\begin{itemize}
+\item Repository: \url{https://github.com/ExtenSilica/xphasorh} (commit \texttt{bb734c477adeab2b9c6e410ee759a0be9345ed51}).
+\item Package page: \url{https://extensilica.com/package/xphasorh}.
+\item Zenodo, version 0.1.0: \href{https://doi.org/10.5281/zenodo.25167805}{10.5281/zenodo.25167805}.
+\end{itemize}
 
-% ------------------------------------------------------------------------------------------------
+A public run from a machine with \texttt{xsil}~0.3.1 and an account on the site is:
+\begin{lstlisting}
+xsil login
+xsil try --extension xphasorh prog.c
+\end{lstlisting}
+The client prints \texttt{https://extensilica.com/try/<id>}. That address is the page of the result.
+
+The server uses one pinned toolchain. The core is NEORV32 commit \texttt{aed9ee48} (hardware version 1.13.8.2). The compiler is xPack riscv-none-elf-gcc 15.2.0-1. The simulators are Verilator 5.055, from oss-cad-suite 2026-12-10, and GHDL 6.1.0. Synthesis is GHDL 6.1.0 to Verilog, Yosys 0.71+230 and nextpnr-ecp5 0.11.1-152, on an ECP5-45k in a CABGA381 package, speed grade 6, with a 100\,MHz target and five placement seeds. The SoC is the lean one: RV32IMC, caches off, 16\,KB instruction memory, 8\,KB data memory, CLINT and UART0 on, and the other peripherals off. The reported time is the measured cycles minus one empty call, divided by the median Fmax of the side named with the reading.
+
+\section*{Erratum}
+This version replaces the cycle counts of the first version. On this core the position of the code changes the count: a function that starts on a halfword takes other fetches than one that starts on a word. The first version left that position to the linker. Now every function and the measurement window start on a 4-byte boundary, and one empty call costs 34 cycles. The reference goes from 437{,}841 to 436{,}863 cycles and the extension from 116{,}996 to 116{,}036. The times go from 5{,}379.113 to 5{,}367.109\,$\mu$s and from 1{,}456.55 to 1{,}444.608\,$\mu$s. The gain in time stays at 3.7$\times$; in cycles it goes from 3.7$\times$ to 3.8$\times$. The source, the RTL, the area and the Fmax are the same.
+
 \section{Conclusion}
-Xphasorh moves the per-sample harmonic phasor work of a transformer differential relay into one
-scalar RISC-V instruction per channel and sample, with exact integer semantics. On the NEORV32 it
-cuts that work by 8.7$\times$ and the load of a 2-winding front end at 80 samples per cycle from
-16.8\,\% to 3.6\,\% of a 100\,MHz core, for 996 LUT4, five block RAMs and six DSPs, without becoming
-the critical path. Future work includes measurements on an FPGA board with a real front end,
-frequency tracking through the sample clock, a faster evaluation routine, and relays with more
-windings.
+Xphasorh moves the per-sample harmonic phasor work of a transformer differential relay into one scalar RISC-V instruction per channel and sample, with exact integer semantics. On the lean NEORV32 the measured front end, 160 samples, takes 116{,}036 cycles and 1{,}444.608\,$\mu$s against 436{,}863 cycles and 5{,}367.109\,$\mu$s in C. At 60\,Hz and 80 samples per cycle that is 16.1\,\% of the core without the unit and 4.3\,\% of the core with it. The unit adds 1{,}769 LUT4, 1{,}219 flip-flops, two block RAMs and six DSPs, and its median Fmax is 80.30\,MHz (76.14--81.66). Future work includes a board measurement, frequency tracking through the sample clock, a faster restraint routine, and relays with more windings.
 
 % ------------------------------------------------------------------------------------------------
+
 \section*{Funding and Competing Interests}
 \emph{Funding.} This research was conducted independently by the author.
 
@@ -425,9 +386,7 @@ registry through which the Xphasorh package is distributed. The author declares 
 competing interests related to this work.
 
 \section*{Acknowledgment}
-Generative AI (Claude, Anthropic) was used to assist with RTL and software implementation,
-simulation scripting and manuscript drafting. The author directed the work, verified the results
-and takes full responsibility for the content.
+An AI assistant (Claude, Anthropic) implemented the RTL and software, ran the simulations and syntheses, and drafted this manuscript under the author's direction. The author verified the results and is responsible for the content.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
